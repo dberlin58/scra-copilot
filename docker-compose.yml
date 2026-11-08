@@ -12,6 +12,13 @@ services:
     ports:
       - "8000:8000"
 
+  worker:
+    build: ./ai-service
+    command: python worker.py
+    depends_on:
+      - redis
+
+
   db:
     image: pgvector/pgvector:pg16
     environment:

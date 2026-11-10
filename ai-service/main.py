@@ -1,18 +1,10 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
+from chunk_router import router as chunk_router
 
 app = FastAPI()
+app.include_router(chunk_router)
 
 @app.get("/health")
-
-class ChunkRequest(BaseModel):
-    text: str
-
-@app.post("/chunk")
-def chunk(req: ChunkRequest):
-    words = req.text.split()
-    chunks = [" ".join(words[i:i + 50]) for i in range(0, len(words), 50)]
-    return {"chunks": chunks, "count": len(chunks)}
 
 
 def health():

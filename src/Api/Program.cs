@@ -12,6 +12,16 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 
 var app = builder.Build();
 
+app.Use(async (context, next) =>
+{
+    var tenantId = context.Request.Headers["X-Tenant-Id"].FirstOrDefault() ?? "(none)";
+    context.Items["TenantId"] = tenantId;
+    app.Logger.LogInformation("Request {Method} {Path} tenant={TenantId}",
+        context.Request.Method, context.Request.Path, tenantId);
+    await next();
+});
+
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {

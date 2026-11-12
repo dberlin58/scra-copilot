@@ -1,6 +1,33 @@
 using StackExchange.Redis;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+
 
 var builder = WebApplication.CreateBuilder(args);
+
+var jwt = builder.Configuration.GetSection("Jwt");
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["Key"]!));
+
+// Validate the token's issuer, audience, signature, and lifetime.
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt["Issuer"],
+            ValidateAudience = true,
+            ValidAudience = jwt["Audience"],
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+            ValidateLifetime = true
+        };
+    });
+builder.Services.AddAuthorization();
+
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -15,7 +42,7 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     var tenantId = context.Request.Headers["X-Tenant-Id"].FirstOrDefault() ?? "(none)";
-    context.Items["TenantId"] = tenantId;
+    context.Items["TenantId"] = tenantId; // Make the tenant available to downstream handlers.
     app.Logger.LogInformation("Request {Method} {Path} tenant={TenantId}",
         context.Request.Method, context.Request.Path, tenantId);
     await next();
@@ -35,6 +62,10 @@ var summaries = new[]
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
 };
 
+app.UseAuthentication();
+app.UseAuthorization();
+
+
 app.MapGet("/weatherforecast", () =>
 {
     var forecast =  Enumerable.Range(1, 5).Select(index =>
@@ -52,13 +83,36 @@ app.MapGet("/weatherforecast", () =>
 app.MapGet("/health", () => Results.Ok(new 
 { status = "ok" }));
 
+
+
+// Issue a one-hour token scoped to the requested tenant.
+app.MapPost("/auth/token", (TokenRequest req) =>
+{
+    var claims = new[]
+    {
+        new Claim("tenantId", req.TenantId),
+        new Claim(JwtRegisteredClaimNames.Sub, "dev-user"),
+        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+    };
+    var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+    var token = new JwtSecurityToken(
+        issuer: jwt["Issuer"],
+        audience: jwt["Audience"],
+        claims: claims,
+        expires: DateTime.UtcNow.AddHours(1),
+        signingCredentials: creds);
+    return Results.Ok(new { token = new JwtSecurityTokenHandler().WriteToken(token) });
+});
+
+
 app.MapPost("/enqueue", async (IConnectionMultiplexer redis, ChunkJob job) =>
 {
     var db = redis.GetDatabase();
     var payload = System.Text.Json.JsonSerializer.Serialize(job);
-    var length = await db.ListRightPushAsync("chunk-jobs", payload);
+    var length = await db.ListRightPushAsync("chunk-jobs", payload); // Append the job and get the updated queue length.
     return Results.Ok(new { queued = length });
-});
+}).RequireAuthorization();
+
 
 app.Run();
 
@@ -68,3 +122,5 @@ record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 }
 
 public record ChunkJob(string Text);
+
+record TokenRequest(string TenantId);

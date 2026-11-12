@@ -1,10 +1,24 @@
 import json
 import os
 import redis  
+import urllib.request
+
 
 r = redis.Redis(host=os.environ.get("REDIS_HOST", "redis"), port=6379, decode_responses=True)
 
 print("Worker started, waiting for jobs...", flush=True)
+
+def call_chunker(text):
+    payload = json.dumps({"text": text}).encode()
+    req = urllib.request.Request(
+        "http://ai-service:8000/chunk",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read())
+
+
 while True:
     try:
         result = r.blpop("chunk-jobs", timeout=5)
@@ -14,3 +28,6 @@ while True:
         continue
     job = json.loads(result[1])
     print(f"Consumed job: {job['Text']}", flush=True)
+    result = call_chunker(job["Text"])
+    print(f"Chunked job into {result['count']} chunks", flush=True)
+

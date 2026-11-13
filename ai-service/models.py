@@ -16,3 +16,12 @@ class ChunkRequest(BaseModel):
 class ChunkResponse(BaseModel):
     chunks: list[str]
     count: int
+
+class EmbedRequest(BaseModel):
+    text: str
+
+
+class EmbedResponse(BaseModel):
+    embedding: list[float]
+    dimension: int
+

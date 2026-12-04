@@ -105,16 +105,29 @@ app.MapPost("/auth/token", (TokenRequest req) =>
 });
 
 
-app.MapPost("/enqueue", async (IConnectionMultiplexer redis, ChunkJob job) =>
+app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis, ChunkJob job) =>
 {
+    var tenantHeader = context.Request.Headers["X-Tenant-Id"];
+    var headerTenantId = tenantHeader.Count == 1 ? tenantHeader[0] : null;
+    var claimTenantId = context.User.FindFirst("tenantId")?.Value;
+            if (!string.Equals(headerTenantId, claimTenantId, StringComparison.Ordinal))
+    {
+        return (IResult)Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "Forbidden",
+            detail: "The request tenant is not authorized.");
+    }
     var db = redis.GetDatabase();
     var payload = System.Text.Json.JsonSerializer.Serialize(job);
     var length = await db.ListRightPushAsync("chunk-jobs", payload); // Append the job and get the updated queue length.
-    return Results.Ok(new { queued = length });
+
+    return (IResult)Results.Ok(new { queued = length });
 }).RequireAuthorization();
 
 
 app.Run();
+
+public partial class Program { }
 
 record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 {

@@ -4,18 +4,18 @@ Portfolio project: an AI-assisted compliance copilot for student loan servicing,
 
 ## Architecture
 
-- `src/Api`: ASP.NET Core on .NET 10. JWT bearer auth, tenant middleware, and `/enqueue`, which pushes jobs onto the Redis list `chunk-jobs`.
-- `ai-service`: Python 3.12, FastAPI, Pydantic. Endpoints: `/health`, `/chunk`, `/embed` (embed is a stub that returns a zero vector).
-- `ai-service/worker.py`: pops jobs from Redis and calls `/chunk`.
+- `src/gateway-dotnet`: ASP.NET Core on .NET 10. JWT bearer auth, tenant middleware, and `/enqueue`, which pushes jobs onto the Redis list `chunk-jobs`.
+- `src/orchestrator-python`: Python 3.12, FastAPI, Pydantic. Endpoints: `/health`, `/chunk`, `/embed` (embed is a stub that returns a zero vector).
+- `src/orchestrator-python/worker.py`: pops jobs from Redis and calls `/chunk`.
 - Postgres with pgvector holds document chunks. Every row carries `tenant_id`.
-- `docker-compose.yml` runs the full stack. API on 8080, AI service on 8000.
+- `docker-compose.yml` runs the full stack. Gateway on 8080; the orchestrator listens on 8000 internally.
 
 ## Commands
 
 - Run everything: `docker compose up --build`
-- Build the API: `dotnet build RagPortfolio.slnx`
+- Build the API: `dotnet build RagPortfolio.sln`
 - Run API tests (once they exist): `dotnet test`
-- Run Python tests (once they exist): `cd ai-service && pytest`
+- Run Python tests (once they exist): `cd src/orchestrator-python && pytest`
 
 ## Rules that always apply
 

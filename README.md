@@ -319,19 +319,19 @@ An AI-assisted compliance copilot for student loan servicing, starting with the 
 
 ```mermaid
 flowchart LR
-    Client([Client]) -->|"POST /auth/token"| Api
-    Client -->|"POST /enqueue (JWT)"| Api
-    Api[".NET API<br/>JWT auth, tenant context"] -->|"push job"| Redis[(Redis<br/>chunk-jobs queue)]
+    Client([Client]) -->|"POST /auth/token"| Gateway
+    Client -->|"POST /enqueue (JWT)"| Gateway
+    Gateway[".NET gateway<br/>JWT auth, tenant context"] -->|"push job"| Redis[(Redis<br/>chunk-jobs queue)]
     Redis -->|"blocking pop"| Worker["Python worker"]
-    Worker -->|"POST /chunk"| Ai["AI service<br/>FastAPI"]
-    Ai -.->|"planned: embeddings + retrieval"| Pg[(PostgreSQL<br/>+ pgvector)]
+    Worker -->|"POST /chunk"| Orchestrator["Python orchestrator<br/>FastAPI"]
+    Orchestrator -.->|"planned: embeddings + retrieval"| Pg[(PostgreSQL<br/>+ pgvector)]
 ```
 
 | Component | Tech | Role |
 | --- | --- | --- |
-| `src/Api` | ASP.NET Core (.NET 10), JWT bearer auth | Issues tenant-scoped tokens, authenticates requests, queues work |
-| `ai-service` | Python 3.12, FastAPI, Pydantic | Text chunking and (stub) embedding endpoints |
-| `ai-service/worker.py` | Python, Redis | Consumes queued jobs and calls the chunking endpoint |
+| `src/gateway-dotnet` | ASP.NET Core (.NET 10), JWT bearer auth | Issues tenant-scoped tokens, authenticates requests, queues work |
+| `src/orchestrator-python` | Python 3.12, FastAPI, Pydantic | Text chunking and (stub) embedding endpoints |
+| `src/orchestrator-python/worker.py` | Python, Redis | Consumes queued jobs and calls the chunking endpoint |
 | `redis` | Redis 7 | Job queue between the API and the worker |
 | `db` | PostgreSQL 16 with pgvector | Vector store for document chunks (schema in progress) |
 
@@ -422,10 +422,10 @@ Requests to `/enqueue` without a valid token return `401`. A missing or empty `X
 ## Project layout
 
 ```
-src/Api/            ASP.NET Core API (auth, tenant middleware, queue producer)
-ai-service/         FastAPI service and Redis worker
-docker-compose.yml  Local stack: api, ai-service, worker, redis, pgvector
-RagPortfolio.slnx   .NET solution
+src/gateway-dotnet/      ASP.NET Core API (auth, tenant middleware, queue producer)
+src/orchestrator-python/ FastAPI service and Redis worker
+docker-compose.yml       Local stack: gateway, orchestrator, worker, redis, pgvector
+RagPortfolio.sln    Visual Studio .NET solution
 ```
 
 ## Configuration

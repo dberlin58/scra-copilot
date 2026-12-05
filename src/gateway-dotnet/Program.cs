@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -36,6 +37,9 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
     ConnectionMultiplexer.Connect(builder.Configuration["Redis:ConnectionString"] ?? "redis:6379"));
 
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
+    builder.Configuration.GetConnectionString("ServicingDb")
+    ?? throw new InvalidOperationException("ConnectionStrings:ServicingDb is not set.")));
 
 var app = builder.Build();
 
@@ -57,52 +61,65 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+// var summaries = new[]
+// {
+//     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
+// };
 
 app.UseAuthentication();
 app.UseAuthorization();
 
 
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+// app.MapGet("/weatherforecast", () =>
+// {
+//     var forecast =  Enumerable.Range(1, 5).Select(index =>
+//         new WeatherForecast
+//         (
+//             DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
+//             Random.Shared.Next(-20, 55),
+//             summaries[Random.Shared.Next(summaries.Length)]
+//         ))
+//         .ToArray();
+//     return forecast;
+// })
+// .WithName("GetWeatherForecast");
 
 app.MapGet("/health", () => Results.Ok(new 
 { status = "ok" }));
 
 
 
-// Issue a one-hour token scoped to the requested tenant.
-app.MapPost("/auth/token", (TokenRequest req) =>
+// Development-only login. The server, not the caller, decides tenant and clearance.
+if (app.Environment.IsDevelopment())
 {
-    var claims = new[]
+    app.MapPost("/auth/token", (TokenRequest req, IConfiguration config) =>
     {
-        new Claim("tenantId", req.TenantId),
-        new Claim(JwtRegisteredClaimNames.Sub, "dev-user"),
-        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-    };
-    var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
-    var token = new JwtSecurityToken(
-        issuer: jwt["Issuer"],
-        audience: jwt["Audience"],
-        claims: claims,
-        expires: DateTime.UtcNow.AddHours(1),
-        signingCredentials: creds);
-    return Results.Ok(new { token = new JwtSecurityTokenHandler().WriteToken(token) });
-});
+        var user = config.GetSection("DevUsers").GetChildren()
+            .FirstOrDefault(u => u.Key == req.UserName);
+        var tenantId = user?["TenantId"];
+        var clearanceLevel = user?["ClearanceLevel"];
+        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(clearanceLevel))
+        {
+            return Results.Unauthorized();
+        }
+
+        var claims = new[]
+        {
+            new Claim("tenantId", tenantId),
+            new Claim("clearanceLevel", clearanceLevel),
+            new Claim(JwtRegisteredClaimNames.Sub, req.UserName),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+        var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(
+            issuer: jwt["Issuer"],
+            audience: jwt["Audience"],
+            claims: claims,
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: creds);
+        return Results.Ok(new { token = new JwtSecurityTokenHandler().WriteToken(token) });
+    });
+}
 
 
 app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis, ChunkJob job) =>
@@ -110,7 +127,9 @@ app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis
     var tenantHeader = context.Request.Headers["X-Tenant-Id"];
     var headerTenantId = tenantHeader.Count == 1 ? tenantHeader[0] : null;
     var claimTenantId = context.User.FindFirst("tenantId")?.Value;
-            if (!string.Equals(headerTenantId, claimTenantId, StringComparison.Ordinal))
+            if (string.IsNullOrWhiteSpace(headerTenantId) ||
+        string.IsNullOrWhiteSpace(claimTenantId) ||
+        !string.Equals(headerTenantId, claimTenantId, StringComparison.Ordinal))
     {
         return (IResult)Results.Problem(
             statusCode: StatusCodes.Status403Forbidden,
@@ -124,16 +143,17 @@ app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis
     return (IResult)Results.Ok(new { queued = length });
 }).RequireAuthorization();
 
+app.MapLoanEndpoints();
 
 app.Run();
 
 public partial class Program { }
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+// record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+// {
+//     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+// }
 
 public record ChunkJob(string Text);
 
-record TokenRequest(string TenantId);
+record TokenRequest(string UserName);

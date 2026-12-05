@@ -1,6 +1,6 @@
 ---
 name: add-api-endpoint
-description: Step-by-step workflow for adding a new endpoint to the .NET API in this repo, including auth, tenant checks, tests, and the Api.http entry. Use when adding or changing an HTTP endpoint in src/Api.
+description: Step-by-step workflow for adding a new endpoint to the .NET API in this repo, including auth, tenant checks, tests, and the Api.http entry. Use when adding or changing an HTTP endpoint in src/gateway-dotnet.
 ---
 
 # Add an API endpoint

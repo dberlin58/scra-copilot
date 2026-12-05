@@ -1,39 +1,69 @@
 services:
-  api:
-    build: ./src/Api
-    ports:
-      - "8080:8080"
-    depends_on:
-      - db
-      - redis
-
-  ai-service:
-    build: ./ai-service
-    ports:
-      - "8000:8000"
-
-  worker:
-    build: ./ai-service
-    command: python worker.py
-    depends_on:
-      - redis
-
-
   db:
     image: pgvector/pgvector:pg16
+    container_name: scra-copilot-db
     environment:
       POSTGRES_USER: rag
-      POSTGRES_PASSWORD: ragpass
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-ragpass}
       POSTGRES_DB: ragdb
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d ragdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+     - internal-vnet
+
+  python-orchestrator:
+    build: ./src/orchestrator-python
+    environment:
+      PGHOST: db
+      PGDATABASE: ragdb
+      PGUSER: copilot_app
+      PGPASSWORD: ${COPILOT_APP_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal-vnet
+
+  dotnet-gateway:
+    build: ./src/gateway-dotnet
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      python-orchestrator:
+        condition: service_started
+      redis:
+        condition: service_started
+    networks:
+      - internal-vnet
+
+  worker:
+    build: ./src/orchestrator-python
+    command: python worker.py
+    depends_on:
+      - redis
+      - python-orchestrator
+    networks:
+      - internal-vnet
 
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    networks:
+      - internal-vnet
 
 volumes:
   pgdata:
+
+networks:
+  internal-vnet:

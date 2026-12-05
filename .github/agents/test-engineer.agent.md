@@ -13,6 +13,6 @@ For each unit of behavior:
 4. Do not change production code unless asked. If you find a bug, add a failing test, report it, and stop.
 5. Never weaken, skip, or delete an existing test to get a green run.
 
-Conventions: xUnit for `src/`, pytest for `ai-service/`. Test names state behavior. Use synthetic data only.
+Conventions: xUnit for `src/`, pytest for `src/orchestrator-python/`. Test names state behavior. Use synthetic data only.
 
 For rule code (such as SCRA interest calculations) include: dates on the exact start and end boundaries, leap years, zero and very large balances, rates already below the cap, and missing documentation.

@@ -11,7 +11,7 @@ print("Worker started, waiting for jobs...", flush=True)
 def call_chunker(text):
     payload = json.dumps({"text": text}).encode()
     req = urllib.request.Request(
-        "http://ai-service:8000/chunk",
+        "http://python-orchestrator:8000/chunk",
         data=payload,
         headers={"Content-Type": "application/json"},
     )

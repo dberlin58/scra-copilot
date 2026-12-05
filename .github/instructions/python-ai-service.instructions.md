@@ -1,5 +1,5 @@
 ---
-applyTo: "ai-service/**/*.py,ai-service/requirements.txt"
+applyTo: "src/orchestrator-python/**/*.py,src/orchestrator-python/requirements.txt"
 ---
 
 # Python AI service rules

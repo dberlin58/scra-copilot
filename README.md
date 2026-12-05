@@ -338,8 +338,8 @@ flowchart LR
 ## What works today
 
 - **Tenant-scoped authentication.** `POST /auth/token` issues a one-hour JWT carrying a `tenantId` claim. Issuer, audience, signature, and lifetime are validated.
-- **Tenant context.** Each request's `X-Tenant-Id` header is captured and logged by middleware. Enforcing it against the token's claim is planned.
-- **Async job queue.** `POST /enqueue` (requires a token) pushes a job onto a Redis list. The worker pops it and calls the chunker.
+- **Tenant context.** Each request's `X-Tenant-Id` header is captured and logged by middleware. `POST /enqueue` also requires a non-empty header and `tenantId` claim that match exactly, including case; missing or mismatched values return `403` without echoing tenant values.
+- **Async job queue.** `POST /enqueue` (requires a token and matching tenant header) pushes a job onto a Redis list. The worker pops it and calls the chunker.
 - **Chunking service.** `POST /chunk` splits text into overlapping word windows (default 200 words, 40 overlap) with request validation, such as overlap must be smaller than chunk size.
 - **Embedding endpoint stub.** `POST /embed` returns a 1536-dimension placeholder vector so downstream code can be built before a model is connected.
 - **Health checks** on both services and containerized builds for each component.
@@ -373,6 +373,7 @@ curl -s -X POST http://localhost:8080/auth/token \
 curl -s -X POST http://localhost:8080/enqueue \
   -H "Authorization: Bearer TOKEN" \
   -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: demo-tenant" \
   -d '{"text": "Interest on pre-service loans may be capped for servicemembers on active duty."}'
 
 # 3. Watch the worker consume it
@@ -384,7 +385,7 @@ curl -s -X POST http://localhost:8000/chunk \
   -d '{"text": "one two three four five six", "chunk_size": 4, "overlap": 1}'
 ```
 
-Requests to `/enqueue` without a valid token return `401`.
+Requests to `/enqueue` without a valid token return `401`. A missing or empty `X-Tenant-Id` header or `tenantId` claim, or mismatched values, returns `403`.
 
 ## Roadmap
 
@@ -393,7 +394,8 @@ Requests to `/enqueue` without a valid token return `401`.
 - [x] Redis queue, Python worker, FastAPI chunking service
 - [x] Docker Compose for the full stack, pgvector database
 - [ ] Commit the vector schema (`chunks` table with `tenant_id`) and migrations
-- [ ] Enforce tenant isolation: match `X-Tenant-Id` to the token claim, filter every query by tenant
+- [x] Enforce tenant match between `X-Tenant-Id` and the token claim on `/enqueue`
+- [ ] Filter every query by tenant
 - [ ] Move dev secrets to environment variables, then Azure Key Vault
 
 **SCRA domain logic (.NET)**

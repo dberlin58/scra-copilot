@@ -85,24 +85,37 @@ app.MapGet("/health", () => Results.Ok(new
 
 
 
-// Issue a one-hour token scoped to the requested tenant.
-app.MapPost("/auth/token", (TokenRequest req) =>
+// Development-only login. The server, not the caller, decides tenant and clearance.
+if (app.Environment.IsDevelopment())
 {
-    var claims = new[]
+    app.MapPost("/auth/token", (TokenRequest req, IConfiguration config) =>
     {
-        new Claim("tenantId", req.TenantId),
-        new Claim(JwtRegisteredClaimNames.Sub, "dev-user"),
-        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-    };
-    var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
-    var token = new JwtSecurityToken(
-        issuer: jwt["Issuer"],
-        audience: jwt["Audience"],
-        claims: claims,
-        expires: DateTime.UtcNow.AddHours(1),
-        signingCredentials: creds);
-    return Results.Ok(new { token = new JwtSecurityTokenHandler().WriteToken(token) });
-});
+        var user = config.GetSection("DevUsers").GetChildren()
+            .FirstOrDefault(u => u.Key == req.UserName);
+        var tenantId = user?["TenantId"];
+        var clearanceLevel = user?["ClearanceLevel"];
+        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(clearanceLevel))
+        {
+            return Results.Unauthorized();
+        }
+
+        var claims = new[]
+        {
+            new Claim("tenantId", tenantId),
+            new Claim("clearanceLevel", clearanceLevel),
+            new Claim(JwtRegisteredClaimNames.Sub, req.UserName),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+        var creds = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(
+            issuer: jwt["Issuer"],
+            audience: jwt["Audience"],
+            claims: claims,
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: creds);
+        return Results.Ok(new { token = new JwtSecurityTokenHandler().WriteToken(token) });
+    });
+}
 
 
 app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis, ChunkJob job) =>
@@ -110,7 +123,7 @@ app.MapPost("/enqueue", async (HttpContext context, IConnectionMultiplexer redis
     var tenantHeader = context.Request.Headers["X-Tenant-Id"];
     var headerTenantId = tenantHeader.Count == 1 ? tenantHeader[0] : null;
     var claimTenantId = context.User.FindFirst("tenantId")?.Value;
-                if (string.IsNullOrWhiteSpace(headerTenantId) ||
+            if (string.IsNullOrWhiteSpace(headerTenantId) ||
         string.IsNullOrWhiteSpace(claimTenantId) ||
         !string.Equals(headerTenantId, claimTenantId, StringComparison.Ordinal))
     {
@@ -138,4 +151,4 @@ record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 
 public record ChunkJob(string Text);
 
-record TokenRequest(string TenantId);
+record TokenRequest(string UserName);

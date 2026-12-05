@@ -13,8 +13,8 @@ Portfolio project: an AI-assisted compliance copilot for student loan servicing,
 ## Commands
 
 - Run everything: `docker compose up --build`
-- Build the API: `dotnet build RagPortfolio.sln`
-- Run API tests (once they exist): `dotnet test`
+- Build the API: `dotnet build SCRAcopilot.sln`
+- Run API tests: `dotnet test`
 - Run Python tests (once they exist): `cd src/orchestrator-python && pytest`
 
 ## Rules that always apply

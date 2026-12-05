@@ -425,7 +425,8 @@ Requests to `/enqueue` without a valid token return `401`. A missing or empty `X
 src/gateway-dotnet/      ASP.NET Core API (auth, tenant middleware, queue producer)
 src/orchestrator-python/ FastAPI service and Redis worker
 docker-compose.yml       Local stack: gateway, orchestrator, worker, redis, pgvector
-RagPortfolio.sln    Visual Studio .NET solution
+tests/Api.Tests/         xUnit tests for the API
+SCRAcopilot.sln         Visual Studio .NET solution
 ```
 
 ## Configuration

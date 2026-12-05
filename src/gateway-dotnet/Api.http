@@ -1,9 +1,22 @@
-@Api_HostAddress = http://localhost:5293
-@token = paste-token-here
+@Api_HostAddress = http://localhost:8080
 
-### Enqueue a job (set token to a token from /auth/token)
+### 1. Get a dev token (send this first)
+# @name login
+POST {{Api_HostAddress}}/auth/token
+Content-Type: application/json
+
+{
+  "userName": "agent"
+}
+
+### 2. List a borrower's loans
+GET {{Api_HostAddress}}/borrowers/4092/loans
+Authorization: Bearer {{login.response.body.$.token}}
+X-Tenant-Id: demo-tenant
+
+### 3. Enqueue a job
 POST {{Api_HostAddress}}/enqueue
-Authorization: Bearer {{token}}
+Authorization: Bearer {{login.response.body.$.token}}
 X-Tenant-Id: demo-tenant
 Content-Type: application/json
 

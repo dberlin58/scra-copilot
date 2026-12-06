@@ -6,6 +6,7 @@ services:
       POSTGRES_USER: rag
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-ragpass}
       POSTGRES_DB: ragdb
+      COPILOT_APP_PASSWORD: ${COPILOT_APP_PASSWORD:?Set COPILOT_APP_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
@@ -25,7 +26,7 @@ services:
       PGHOST: db
       PGDATABASE: ragdb
       PGUSER: copilot_app
-      PGPASSWORD: ${COPILOT_APP_PASSWORD}
+      PGPASSWORD: ${COPILOT_APP_PASSWORD:?Set COPILOT_APP_PASSWORD}
     depends_on:
       db:
         condition: service_healthy
@@ -36,7 +37,7 @@ services:
     build: ./src/gateway-dotnet
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__ServicingDb: "Host=db;Port=5432;Database=ragdb;Username=copilot_app;Password=${COPILOT_APP_PASSWORD}"
+      ConnectionStrings__ServicingDb: "Host=db;Port=5432;Database=ragdb;Username=copilot_app;Password=${COPILOT_APP_PASSWORD:?Set COPILOT_APP_PASSWORD}"
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

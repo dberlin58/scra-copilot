@@ -1,5 +1,5 @@
 -- 02_security_rls.sql (Hardened for Multi-Tenant + Clearance)
-CREATE ROLE copilot_app NOINHERIT LOGIN PASSWORD 'change_me_in_kv';
+
 
 GRANT SELECT, INSERT, UPDATE ON loans, policy_documents, compliance_audit_logs, review_queue TO copilot_app;
 -- Column-level security: prevent copilot_app from reading raw PII outside dedicated scrub views

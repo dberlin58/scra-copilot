@@ -120,3 +120,13 @@ def test_chunk_route_returns_422_for_invalid_chunk_size_or_overlap(
     )
 
     assert response.status_code == 422
+
+def test_chunk_route_uses_default_chunk_size_and_overlap() -> None:
+    words = [f"word{index}" for index in range(241)]
+    response = client.post("/chunk", json={"text": " ".join(words)})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "chunks": [" ".join(words[:200]), " ".join(words[160:])],
+        "count": 2,
+    }

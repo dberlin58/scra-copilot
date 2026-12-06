@@ -13,8 +13,8 @@ CREATE TABLE items (
 -- Choose either IVFFlat or HNSW depending on your performance needs
 
 -- Option A: IVFFlat index (requires the table to have some data first)
-CREATE INDEX ON items USING ivfflat (embedding vector_cosine_ops)
-WITH (lists = 100);
+--CREATE INDEX ON items USING ivfflat (embedding vector_cosine_ops)
+--WITH (lists = 100);
 
 -- Option B: HNSW index (better recall, faster queries, higher memory usage)
 CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);

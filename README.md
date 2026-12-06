@@ -1,64 +1,82 @@
 # SCRA Copilot
 
-An AI-assisted compliance copilot for student loan servicing, starting with the Servicemembers Civil Relief Act (SCRA). The goal is a small but enterprise-style system that shows how .NET, Python, and AI fit together: a .NET API for auth and orchestration, a Python service for retrieval-augmented generation (RAG), and a queue and vector store between them.
+An AI-assisted compliance copilot for student loan servicing, starting with the Servicemembers Civil Relief Act (SCRA). The goal is a small but enterprise-style system that shows how .NET, Python, and AI fit together: a .NET gateway for auth and orchestration, a Python service for retrieval-augmented generation (RAG), and a queue and vector store between them.
 
-> **Status: early development.** The platform plumbing (API, auth, queue, worker, chunking service, vector database) is in place. The SCRA rules engine, real embeddings, retrieval, and the agent are planned and not built yet. See [Roadmap](#roadmap).
+> **Status: early development.** The platform plumbing (gateway, auth, tenant isolation, queue, worker, chunking service, Postgres schema with row-level security) is in place. The SCRA rules engine, real embeddings, retrieval API, and the agent are planned and not built yet. See [Roadmap](#roadmap).
 >
 > **Data and scope:** built with synthetic data and public sources only. It contains no employer code, documents, or internal rules, and it is not legal advice.
 
-## Architecture
+For the target design, see [ARCHITECTURE.md](ARCHITECTURE.md). That document describes where the project is going; this README describes what runs today.
+
+## Architecture (today)
 
 ```mermaid
 flowchart LR
-    Client([Client]) -->|"POST /auth/token"| Gateway
+    Client([Client]) -->|"POST /auth/token (dev only)"| Gateway
     Client -->|"POST /enqueue (JWT)"| Gateway
-    Gateway[".NET gateway<br/>JWT auth, tenant context"] -->|"push job"| Redis[(Redis<br/>chunk-jobs queue)]
+    Client -->|"GET /borrowers/{id}/loans (JWT)"| Gateway
+    Gateway[".NET gateway<br/>JWT auth, tenant checks"] -->|"push job"| Redis[(Redis<br/>chunk-jobs queue)]
+    Gateway -->|"tenant + clearance set per transaction"| Pg[(PostgreSQL<br/>+ pgvector, RLS)]
     Redis -->|"blocking pop"| Worker["Python worker"]
     Worker -->|"POST /chunk"| Orchestrator["Python orchestrator<br/>FastAPI"]
-    Orchestrator -.->|"planned: embeddings + retrieval"| Pg[(PostgreSQL<br/>+ pgvector)]
+    Orchestrator -.->|"planned: embeddings + retrieval"| Pg
 ```
 
 | Component | Tech | Role |
 | --- | --- | --- |
-| `src/gateway-dotnet` | ASP.NET Core (.NET 10), JWT bearer auth | Issues tenant-scoped tokens, authenticates requests, queues work |
-| `src/orchestrator-python` | Python 3.12, FastAPI, Pydantic | Text chunking and (stub) embedding endpoints |
+| `src/gateway-dotnet` | ASP.NET Core (.NET 10), JWT bearer auth, Npgsql | Authenticates requests, enforces tenant match, serves loan data, queues work |
+| `src/orchestrator-python` | Python 3.12, FastAPI, Pydantic | Text chunking and (stub) embedding endpoints; internal to the Compose network |
 | `src/orchestrator-python/worker.py` | Python, Redis | Consumes queued jobs and calls the chunking endpoint |
-| `redis` | Redis 7 | Job queue between the API and the worker |
-| `db` | PostgreSQL 16 with pgvector | Vector store for document chunks (schema in progress) |
+| `redis` | Redis 7 | Job queue between the gateway and the worker |
+| `db` | PostgreSQL 16 with pgvector | Borrowers, loans, policy chunks, audit log, review queue (`sql/`) |
 
 ## What works today
 
-- **Tenant-scoped authentication.** `POST /auth/token` issues a one-hour JWT carrying a `tenantId` claim. Issuer, audience, signature, and lifetime are validated.
-- **Tenant context.** Each request's `X-Tenant-Id` header is captured and logged by middleware. `POST /enqueue` also requires a non-empty header and `tenantId` claim that match exactly, including case; missing or mismatched values return `403` without echoing tenant values.
-- **Async job queue.** `POST /enqueue` (requires a token and matching tenant header) pushes a job onto a Redis list. The worker pops it and calls the chunker.
+- **Dev login.** `POST /auth/token` takes a `userName` and issues a one-hour JWT. The server, not the caller, decides the tenant and clearance level from the `DevUsers` section of `appsettings.json`. The endpoint exists only in the Development environment. Issuer, audience, signature, and lifetime are validated on every request.
+- **Tenant isolation at the gateway.** `/enqueue` and `/borrowers/{id}/loans` require a non-empty `X-Tenant-Id` header and `tenantId` claim that match exactly, including case. Missing or mismatched values return `403` without echoing tenant values.
+- **Row-level security.** Postgres policies on `loans` and `policy_documents` filter by tenant and clearance level, set per transaction. The app connects as a dedicated non-superuser role, `copilot_app`, so the policies apply (`sql/02_security_rls.sql`).
+- **Loan lookup.** `GET /borrowers/{id}/loans` returns a borrower's loans. A missing borrower and a borrower hidden by tenant or clearance return the same `404`.
+- **Async job queue.** `POST /enqueue` pushes a job onto a Redis list. The worker pops it and calls the chunker.
 - **Chunking service.** `POST /chunk` splits text into overlapping word windows (default 200 words, 40 overlap) with request validation, such as overlap must be smaller than chunk size.
-- **Embedding endpoint stub.** `POST /embed` returns a 1536-dimension placeholder vector so downstream code can be built before a model is connected.
-- **Health checks** on both services and containerized builds for each component.
+- **Embedding stub.** `POST /embed` returns a 1536-dimension placeholder vector so downstream code can be built before a model is connected.
+- **Database scripts.** `sql/` holds the schema, the security policies, and a hybrid (full-text plus vector) search function. `src/orchestrator-python/scripts/` holds a synthetic-data seed script and a policy ingestion script. A command-line search script exists. All of these use an offline placeholder embedding unless an Azure OpenAI client is supplied; real embeddings are not wired in yet.
+- **Tests.** xUnit tests for the gateway and pytest tests for the chunker (see [Tests](#tests)).
 
 ## Run locally
 
 Requires Docker.
 
-```bash
-docker compose up --build
-```
+1. Set the database password the gateway and orchestrator use for the `copilot_app` role. It must match the placeholder password in `sql/02_security_rls.sql`:
+
+   ```powershell
+   $env:COPILOT_APP_PASSWORD = "<the dev password from sql/02_security_rls.sql>"
+   ```
+
+2. Start the stack:
+
+   ```bash
+   docker compose up --build
+   ```
+
+   The SQL scripts in `sql/` run only when the database volume is empty. If you change them, remove the volume (`docker compose down -v`, which erases local data) and start again.
 
 | Service | URL |
 | --- | --- |
-| .NET API | http://localhost:8080 |
-| AI service | http://localhost:8000 (interactive docs at `/docs`) |
+| .NET gateway | http://localhost:8080 (bound to localhost only) |
 | Postgres | localhost:5432 |
 | Redis | localhost:6379 |
 
+The Python orchestrator is reachable only inside the Compose network.
+
 ### Try it
 
-On Windows PowerShell, use `curl.exe` instead of `curl`, or run these in Git Bash or WSL.
+On Windows PowerShell, use `curl.exe` instead of `curl`, or run these in Git Bash or WSL. The `Api.http` file in `src/gateway-dotnet` has the same requests for Visual Studio or VS Code.
 
 ```bash
-# 1. Get a token for a tenant
+# 1. Get a dev token (users "agent" and "auditor" are defined in appsettings.json)
 curl -s -X POST http://localhost:8080/auth/token \
   -H "Content-Type: application/json" \
-  -d '{"tenantId": "demo-tenant"}'
+  -d '{"userName": "agent"}'
 
 # 2. Queue a chunking job (replace TOKEN with the token from step 1)
 curl -s -X POST http://localhost:8080/enqueue \
@@ -70,34 +88,55 @@ curl -s -X POST http://localhost:8080/enqueue \
 # 3. Watch the worker consume it
 docker compose logs -f worker
 
-# 4. Call the chunker directly
-curl -s -X POST http://localhost:8000/chunk \
-  -H "Content-Type: application/json" \
-  -d '{"text": "one two three four five six", "chunk_size": 4, "overlap": 1}'
+# 4. List a borrower's loans (needs seeded data; see the seed script)
+curl -s http://localhost:8080/borrowers/4092/loans \
+  -H "Authorization: Bearer TOKEN" \
+  -H "X-Tenant-Id: demo-tenant"
 ```
 
-Requests to `/enqueue` without a valid token return `401`. A missing or empty `X-Tenant-Id` header or `tenantId` claim, or mismatched values, returns `403`.
+Requests without a valid token return `401`. A missing, empty, or mismatched `X-Tenant-Id` header or `tenantId` claim returns `403`.
+
+## Tests
+
+```bash
+# Gateway tests (xUnit)
+dotnet test
+
+# Chunker tests (pytest)
+cd src/orchestrator-python
+pip install -r requirements-dev.txt
+pytest
+```
+
+The gateway tests for `/enqueue` and the dev login need no external services. The loan endpoint tests run against a real Postgres database and need two environment variables that point at a **separate, throwaway database** with the `sql/` scripts applied:
+
+- `SCRA_TEST_SERVICING_DB`: connection string for the `copilot_app` role, which is subject to row-level security.
+- `SCRA_TEST_SERVICING_DB_ADMIN`: connection string for an admin user, which the tests use to arrange data.
+
+Never point these at a database you care about.
 
 ## Roadmap
 
 **Platform**
-- [x] .NET API with JWT auth and tenant context
+- [x] .NET gateway with JWT auth and tenant context
 - [x] Redis queue, Python worker, FastAPI chunking service
 - [x] Docker Compose for the full stack, pgvector database
-- [ ] Commit the vector schema (`chunks` table with `tenant_id`) and migrations
-- [x] Enforce tenant match between `X-Tenant-Id` and the token claim on `/enqueue`
-- [ ] Filter every query by tenant
+- [x] Postgres schema, row-level security, and hybrid search function as init scripts
+- [x] Enforce tenant match between `X-Tenant-Id` and the token claim
+- [ ] Filter every query by tenant (loans done; remaining endpoints as they are built)
+- [ ] Database migrations tooling (today the schema is plain init scripts)
 - [ ] Move dev secrets to environment variables, then Azure Key Vault
+- [ ] Result pattern for expected errors, with central exception handling (in progress)
 
 **SCRA domain logic (.NET)**
 - [ ] Eligibility rules: active-duty dates, pre-service obligations, documentation
 - [ ] Interest rate cap calculation with unit tests
-- [ ] Synthetic loan and servicemember dataset
+- [x] Synthetic borrower and loan seed data
 
 **AI (Python)**
 - [ ] Real embeddings through Azure AI Foundry
-- [ ] Ingest public SCRA and DoD guidance, store chunks in pgvector
-- [ ] Retrieval with citations
+- [ ] Ingest public SCRA and DoD guidance with real embeddings (a policy ingestion script exists)
+- [ ] Retrieval with citations exposed through an API
 - [ ] Agent that calls the .NET rules API as tools
 
 **Guardrails and quality**
@@ -107,22 +146,24 @@ Requests to `/enqueue` without a valid token return `401`. A missing or empty `X
 - [ ] GitHub Actions CI (build, test, lint)
 
 **Deployment**
-- [ ] Deploy to Azure (Container Apps, Azure SQL or PostgreSQL, Key Vault)
+- [ ] Deploy to Azure (Container Apps, PostgreSQL, Key Vault)
 - [ ] Architecture decision records (ADRs) and a short demo video
 
 ## Project layout
 
 ```
-src/gateway-dotnet/      ASP.NET Core API (auth, tenant middleware, queue producer)
-src/orchestrator-python/ FastAPI service and Redis worker
+src/gateway-dotnet/      ASP.NET Core gateway (auth, tenant checks, loan endpoint, queue producer)
+src/orchestrator-python/ FastAPI service, Redis worker, seed and ingestion scripts, pytest tests
+sql/                     Postgres schema, row-level security, hybrid search function
+tests/Api.Tests/         xUnit tests for the gateway
 docker-compose.yml       Local stack: gateway, orchestrator, worker, redis, pgvector
-tests/Api.Tests/         xUnit tests for the API
-SCRAcopilot.sln         Visual Studio .NET solution
+ARCHITECTURE.md          Target design (some parts not built yet)
+SCRAcopilot.sln          Visual Studio .NET solution
 ```
 
 ## Configuration
 
-Local development uses placeholder credentials set in `appsettings.json` and `docker-compose.yml`. These are for local use only and will be replaced with environment variables and managed secrets before any deployment.
+Local development uses placeholder credentials in `appsettings.json`, `sql/02_security_rls.sql`, and `docker-compose.yml`. These are for local use only and will be replaced with environment variables and managed secrets before any deployment. The database password the services use is read from `COPILOT_APP_PASSWORD`.
 
 ## Why SCRA?
 

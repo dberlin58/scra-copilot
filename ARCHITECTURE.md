@@ -1,7 +1,6 @@
-<<<<<<< HEAD
-# Student Loan Compliance \& Servicing Copilot — Architecture (v3)
+# Student Loan Compliance & Servicing Copilot — Architecture (v3)
 
-**Status:** Phase 1 adopted Wed Nov 18, 2026, with amendments applied. **v3 (Nov 18, 2026): data layer switched back to PostgreSQL + pgvector** (see §8 / ADR-002). Supersedes v2 (Azure SQL) and the received v1 architecture ("Student\_Loan\_Copilot\_Architecture.pdf", Nov 17, 2026).
+**Status:** Phase 1 adopted Wed Nov 18, 2026, with amendments applied. **v3 (Nov 18, 2026): data layer switched back to PostgreSQL + pgvector** (S8 / ADR-002). Supersedes v2 (Azure SQL) and the received v1 architecture ("Student\_Loan\_Copilot\_Architecture.pdf", Nov 17, 2026).
 **Stack:** .NET 10 ASP.NET Core gateway · Python FastAPI/LangGraph orchestrator · PostgreSQL 16 + pgvector (relational + vector + full-text in one store) · Azure OpenAI · Bicep IaC.
 
 ## What changed from v1
@@ -37,13 +36,11 @@
 9. **PostgreSQL + pgvector data layer** (rationale in §8 / ADR-002). Azure SQL is documented as the enterprise variant.
 
 ## 1. Product scope and phases
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
 
 **Phase 1 — Agent compliance copilot (build now).** Servicing agents ask compliance/eligibility questions against a borrower's record ("Verify SCRA 6% interest rate cap eligibility for Borrower #4092 as of 2026-10-01"). Output is direct, structured, and cited — agent tone, not consumer chat. Every decision is audit-logged.
 
 **Phase 2 — Borrower modes (designed, not built).** (a) Anonymous: general eligibility information and options for federal Direct Loans, no personal data. (b) Authenticated borrower: the same engine scoped to the borrower's own loans via borrower-level authorization, conversational tone, plain-language explanations.
 
-<<<<<<< HEAD
 **Phase 3 — Forms \& submission pipeline (designed, not built).** Form retrieval, assisted completion, electronic submission, and straight-through processing **only** for applications that meet all deterministic rules with no documentation outstanding. Exceptions route to the human review queue. Denials are never fully automated.
 
 **Scope guardrail:** federal Direct Loans (Title IV) only. Private loans are out of scope — lender rules are not public and cannot be grounded.
@@ -87,7 +84,6 @@ student-loan-compliance-copilot/
 │       └── 003-deterministic-decision-layer.md
 ├── infra/
 │   ├── main.bicep                          # Bicep IaC, private-access toggle
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
 │   └── parameters.dev.json
 ├── src/
 │   ├── gateway-dotnet/                     # .NET 10 ASP.NET Core: auth, RBAC, audit, rate limit
@@ -98,7 +94,6 @@ student-loan-compliance-copilot/
 │       ├── app/
 │       │   ├── main.py
 │       │   ├── agent.py                    # deterministic LangGraph workflow
-<<<<<<< HEAD
 │       │   ├── rules\\\_engine.py             # versioned eligibility rules + calculations
 │       │   ├── pii\\\_guard.py                # Microsoft Presidio scrubber
 │       │   ├── schemas.py                  # Pydantic structured outputs
@@ -182,16 +177,12 @@ flowchart TB
         Safety["Azure AI Content Safety"]
         KV["Azure Key Vault"]
         OTel["Azure Monitor / Application Insights<br/>(OpenTelemetry)"]
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
     end
     UI -->|"HTTPS + Entra ID JWT"| Gateway
     Gateway -->|"Internal mTLS / VNet HTTP<br/>(Verified Claims + ClearanceLevel)"| Orchestrator
     Gateway -->|"Write Audit Logs"| PG
-<<<<<<< HEAD
     Orchestrator -->|"Managed Identity / Entra auth<br/>(set\\\_config app.clearance\\\_level per txn)"| PG
-=======
     Orchestrator -->|"Managed Identity / Entra auth<br/>(set_config app.clearance_level per txn)"| PG
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
     Orchestrator -->|"PII-Scrubbed Prompts"| Safety
     Safety --> AOAI
     DocIntel -.->|"Offline Ingestion Pipeline"| PG
@@ -200,7 +191,6 @@ flowchart TB
     Gateway -.-> KV
 ```
 
-<<<<<<< HEAD
 ## 4\. Request \& security sequence
 
 1. **Authentication \& claim extraction (.NET Gateway).** ASP.NET Core validates the Entra ID JWT, extracts `ClearanceLevel` (1 = Standard Agent, 2 = Compliance Auditor), enforces rate limits and per-user token budgets, and generates a distributed `TraceId`.
@@ -230,13 +220,11 @@ flowchart TB
 5. **Audit & response (.NET Gateway).** The gateway logs decision, rule version, token usage, latency, and citations to `ComplianceAuditLogs` before returning the response.
 
 ## 5. Decision layer (ADR-003 summary)
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
 
 * Rules live as **versioned data + code**: each rule carries its citation, effective/expiration dates, and a version; the audit log records the version behind every decision.
 * Hard gates (dates, loan type, status) and all arithmetic are deterministic. Worked example — SCRA: active-duty window covers the evaluation date AND loan disbursed before active duty → eligible; adjustment = current rate − 6% if positive. Both checks and the subtraction are code.
 * The LLM's contract: explain Step C's output using Step B's citations only. Eval gates this: the golden dataset asserts status and figures come from the rules engine, and faithfulness scoring checks the explanation against them.
 
-<<<<<<< HEAD
 ## 6\. Schema (sql/01\_schema.sql, 02\_security\_rls.sql) — PostgreSQL
 =======
 ## 6. Schema (sql/01_schema.sql, 02_security_rls.sql) — PostgreSQL
@@ -248,7 +236,6 @@ flowchart TB
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE borrowers (
-<<<<<<< HEAD
     borrower\\\_id          int PRIMARY KEY,
     full\\\_name            text NOT NULL,        -- stripped by Presidio before LLM calls
     ssn\\\_last4            char(4) NOT NULL,     -- stripped by Presidio before LLM calls
@@ -520,14 +507,12 @@ One SQL function using Reciprocal Rank Fusion (k=60) over two top-20 branches �
 See `docker-compose.yml` and the README's "Run locally" section; the committed Compose file is authoritative. It runs the database, gateway, orchestrator, worker, and Redis on an internal network. The orchestrator is not published outside that network, and the gateway is bound to localhost.
 
 ## 11. Security model (summary; full detail in SECURITY_MODEL.md)
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
 
 * Entra ID JWT at the gateway only; the orchestrator is unreachable from outside the VNet/compose network.
 * Clearance enforced at three layers: gateway RBAC, forwarded verified claims, and Postgres RLS via a transaction-local setting — a compromised orchestrator still cannot read above its session clearance.
 * Presidio scrubbing before any LLM context; Content Safety on prompts and completions; Key Vault for secrets; Managed Identity / Entra auth for Azure data-plane access.
 * Full audit: TraceId, agent, clearance, borrower, evaluation date, decision, rule version, citations, tokens, latency.
 
-<<<<<<< HEAD
 ## 12\. Evaluation
 
 Golden dataset (50 cases across SCRA, IDR, PSLF, CFPB audit) runs in CI: rules-engine assertions on status/figures, RAGAS faithfulness and context recall on explanations, temporal-filter tests (a rule effective after the evaluation date must never be retrieved). Results tracked in EVALUATION\_REPORT.md; the SCOPING\_AND\_ROI.md handle-time figures (18 min → 45 sec) are **targets to validate against this harness, not results**.
@@ -549,4 +534,4 @@ Golden dataset (50 cases across SCRA, IDR, PSLF, CFPB audit) will run in CI: rul
 
 * Phase 2 authorization design (borrower identity → loan scoping) is a design task before it is a build task.
 * Column-level grants on `borrowers` for `copilot_app`: the committed scripts grant only non-PII columns; extend them as the PII-scrub path is built.
->>>>>>> 2e7e3b7 (Update README to match current code; add architecture design doc)
+

@@ -26,8 +26,16 @@ while True:
         continue
     if result is None:
         continue
-    job = json.loads(result[1])
-    print(f"Consumed job: {job['Text']}", flush=True)
-    result = call_chunker(job["Text"])
-    print(f"Chunked job into {result['count']} chunks", flush=True)
+
+    try:
+        job = json.loads(result[1])
+        print(f"Consumed job: {len(job['Text'])}", flush=True)
+        result = call_chunker(job["Text"])
+        print(f"Chunked job into {result['count']} chunks", flush=True)
+    except json.JSONDecodeError:
+        print("Invalid JSON in job", flush=True)
+        r.rpush("chunk-jobs:failed", result[1])
+    except Exception as e:
+        print(f"Error processing job: {type(e).__name__}", flush=True)
+        r.rpush("chunk-jobs:failed", result[1])
 

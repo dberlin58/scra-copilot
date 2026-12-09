@@ -46,10 +46,11 @@ flowchart LR
 
 Requires Docker.
 
-1. Set the database password the gateway and orchestrator use for the `copilot_app` role. It must match the placeholder password in `sql/02_security_rls.sql`:
+1. Choose a local dev password for the `copilot_app` database role and set it. Docker Compose passes it to the database, which creates the role with it:
 
    ```powershell
-   $env:COPILOT_APP_PASSWORD = "<the dev password from sql/02_security_rls.sql>"
+   $env:COPILOT_APP_PASSWORD = "<choose-a-dev-password>"
+   ```
    ```
 
 2. Start the stack:

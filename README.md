@@ -51,7 +51,6 @@ Requires Docker.
    ```powershell
    $env:COPILOT_APP_PASSWORD = "<choose-a-dev-password>"
    ```
-   ```
 
 2. Start the stack:
 

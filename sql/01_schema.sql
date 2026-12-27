@@ -64,7 +64,7 @@ chunk_text text NOT NULL,
 chunk_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', chunk_text)) STORED,
 embedding vector(1536) NOT NULL,
 created_at timestamp with time zone NOT NULL DEFAULT now(),
-CONSTRAINT uq_policy_chunk UNIQUE (tenant_id, section_citation, rule_version)
+CONSTRAINT uq_policy_chunk UNIQUE (tenant_id, section_citation, rule_version, chunk_index)
 );
 CREATE INDEX IF NOT EXISTS idx_policy_hnsw ON policy_documents USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS idx_policy_tsv ON policy_documents USING gin (chunk_tsv);

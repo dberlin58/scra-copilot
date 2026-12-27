@@ -85,8 +85,7 @@ cited_sections text NOT NULL,
 prompt_tokens integer NOT NULL,
 completion_tokens integer NOT NULL,
 total_latency_ms integer NOT NULL,
-created_at timestamp with time zone NOT NULL DEFAULT now(),
-loan_id integer NOT NULL
+created_at timestamp with time zone NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_borrower ON compliance_audit_logs (tenant_id, borrower_id);
 CREATE INDEX IF NOT EXISTS idx_audit_trace ON compliance_audit_logs (trace_id);

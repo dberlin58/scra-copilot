@@ -11,7 +11,7 @@ public interface IEligibilityService
 public sealed class EligibilityService(NpgsqlDataSource db) : IEligibilityService
 {
     private const string Notice =
-        "Informational only. Not legal advice. Eligibility also depends on written notice and " 
+        "Informational only. Not legal advice. Eligibility also depends on written notice and " +
         "military orders (50 U.S.C. § 3937(b)), which this check does not model.";
 
     private sealed record LoanRow(

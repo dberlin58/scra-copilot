@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Throwaway values: this database exists only for the length of the run.
+  COPILOT_APP_PASSWORD: ci-only-password
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SCRA_TEST_SERVICING_DB: "Host=127.0.0.1;Port=5432;Database=ragdb;Username=copilot_app;Password=ci-only-password"
+      SCRA_TEST_SERVICING_DB_ADMIN: "Host=127.0.0.1;Port=5432;Database=ragdb;Username=rag;Password=ragpass"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet build SCRAcopilot.sln -c Release
+      - name: Start Postgres (runs the sql/ scripts)
+        run: docker compose up -d --wait db
+      - run: dotnet test SCRAcopilot.sln -c Release --no-build
+      - name: Database logs
+        if: failure()
+        run: docker compose logs db
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/orchestrator-python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose build

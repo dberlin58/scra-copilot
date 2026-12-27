@@ -484,3 +484,7 @@ $RECYCLE.BIN/
 # Ignore all Kiro IDE / agent files
 .kiro/
 .kiro-backup
+
+## Ignore Visual Studio Code files
+.vscode/launch.json
+.vscode/tasks.json

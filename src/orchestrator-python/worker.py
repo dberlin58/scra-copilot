@@ -15,7 +15,7 @@ def call_chunker(text):
         data=payload,
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read())
 
 
@@ -38,4 +38,3 @@ while True:
     except Exception as e:
         print(f"Error processing job: {type(e).__name__}", flush=True)
         r.rpush("chunk-jobs:failed", result[1])
-

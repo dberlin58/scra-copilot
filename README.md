@@ -2,7 +2,7 @@
  
 An AI-assisted compliance copilot for student loan servicing, starting with the Servicemembers Civil Relief Act (SCRA). The goal is a small but enterprise-style system that shows how .NET, Python, and AI fit together: a .NET gateway for auth and orchestration, a Python service for retrieval-augmented generation (RAG), and a queue and vector store between them.
  
-> **Status: early development.** The platform plumbing (gateway, auth, tenant isolation, queue, worker, chunking service, Postgres schema with row-level security) is in place. The SCRA rules engine and eligibility endpoint work, without the notice and military-orders checks. Real embeddings, the retrieval API, and the agent are planned and not built yet. See [Roadmap](#roadmap).
+> **Status: early development.** The platform plumbing (gateway, auth, tenant isolation, queue, worker, chunking service, Postgres schema with row-level security) is in place. The SCRA rules engine and eligibility endpoint work, without the notice and military-orders checks, and CI builds and tests every push. Real embeddings, the retrieval API, and the agent are planned and not built yet. See [Roadmap](#roadmap).
 >
 > **Data and scope:** built with synthetic data and public sources only. It contains no employer code, documents, or internal rules, and it is not legal advice.
  
@@ -15,6 +15,7 @@ flowchart LR
     Client([Client]) -->|"POST /auth/token (dev only)"| Gateway
     Client -->|"POST /enqueue (JWT)"| Gateway
     Client -->|"GET /borrowers/{id}/loans (JWT)"| Gateway
+    Client -->|"POST /borrowers/{id}/scra-eligibility (JWT)"| Gateway
     Gateway[".NET gateway<br/>JWT auth, tenant checks"] -->|"push job"| Redis[(Redis<br/>chunk-jobs queue)]
     Gateway -->|"tenant + clearance set per transaction"| Pg[(PostgreSQL<br/>+ pgvector, RLS)]
     Redis -->|"blocking pop"| Worker["Python worker"]
@@ -24,7 +25,7 @@ flowchart LR
  
 | Component | Tech | Role |
 | --- | --- | --- |
-| `src/gateway-dotnet` | ASP.NET Core (.NET 10), JWT bearer auth, Npgsql | Authenticates requests, enforces tenant match, serves loan data, queues work |
+| `src/gateway-dotnet` | ASP.NET Core (.NET 10), JWT bearer auth, Npgsql | Authenticates requests, enforces tenant match, serves loan data, checks SCRA eligibility, queues work |
 | `src/orchestrator-python` | Python 3.12, FastAPI, Pydantic | Text chunking and (stub) embedding endpoints; internal to the Compose network |
 | `src/orchestrator-python/worker.py` | Python, Redis | Consumes queued jobs and calls the chunking endpoint |
 | `redis` | Redis 7 | Job queue between the gateway and the worker |
@@ -33,15 +34,16 @@ flowchart LR
 ## What works today
  
 - **Dev login.** `POST /auth/token` takes a `userName` and issues a one-hour JWT. The server, not the caller, decides the tenant and clearance level from the `DevUsers` section of `appsettings.json`. The endpoint exists only in the Development environment. Issuer, audience, signature, and lifetime are validated on every request.
-- **Tenant isolation at the gateway.** `/enqueue` and `/borrowers/{id}/loans` require a non-empty `X-Tenant-Id` header and `tenantId` claim that match exactly, including case. Missing or mismatched values return `403` without echoing tenant values.
+- **Tenant isolation at the gateway.** `/enqueue`, `/borrowers/{id}/loans` and `/borrowers/{id}/scra-eligibility` require a non-empty `X-Tenant-Id` header and `tenantId` claim that match exactly, including case. Missing or mismatched values return `403` without echoing tenant values.
 - **Row-level security.** Postgres policies on `loans` and `policy_documents` filter by tenant and clearance level, set per transaction. The app connects as a dedicated non-superuser role, `copilot_app`, so the policies apply (`sql/02_security_rls.sql`).
 - **Loan lookup.** `GET /borrowers/{id}/loans` returns a borrower's loans. A missing borrower and a borrower hidden by tenant or clearance return the same `404`.
 - **SCRA eligibility check.** `POST /borrowers/{id}/scra-eligibility` applies the rules engine to each visible loan and writes an audit row per loan. Loans that need documentation are added to the review queue.
-- **Async job queue.** `POST /enqueue` pushes a job onto a Redis list. The worker pops it and calls the chunker.
+- **Async job queue.** `POST /enqueue` pushes a job onto a Redis list. The worker pops it and calls the chunker, with a 30-second timeout. Failed jobs go to `chunk-jobs:failed`.
 - **Chunking service.** `POST /chunk` splits text into overlapping word windows (default 200 words, 40 overlap) with request validation, such as overlap must be smaller than chunk size.
 - **Embedding stub.** `POST /embed` returns a 1536-dimension placeholder vector so downstream code can be built before a model is connected.
-- **Database scripts.** `sql/` holds the schema, the security policies, and a hybrid (full-text plus vector) search function. `src/orchestrator-python/scripts/` holds a synthetic-data seed script and a policy ingestion script. A command-line search script exists. All of these use an offline placeholder embedding unless an Azure OpenAI client is supplied; real embeddings are not wired in yet.
+- **Database scripts.** `sql/` holds the schema, the security policies, and a hybrid (full-text plus vector) search function. `src/orchestrator-python/scripts/` holds a synthetic-data seed script and a policy ingestion script. A command-line search script exists. They use offline placeholder embeddings by default. The ingestion script calls Azure OpenAI if its environment variables are set (see [Ingest policy text](#ingest-policy-text)); this has not been run against Azure yet.
 - **Tests.** xUnit tests for the gateway and pytest tests for the chunker (see [Tests](#tests)).
+- **CI.** GitHub Actions builds the solution, runs both test suites against a fresh database, and builds the Docker images (`.github/workflows/ci.yml`).
  
 ## Run locally
  
@@ -98,6 +100,24 @@ foreach ($f in "01_schema.sql","02_security_rls.sql","03_hybrid_search.sql") {
 ```
  
 If setup fails partway, fix the script and run `down -v` again. A restart alone won't rerun it.
+ 
+### Ingest policy text
+ 
+With the stack running:
+ 
+```powershell
+pip install "psycopg[binary]" openai
+$env:PG_CONNECTION_STRING = "postgresql://rag:ragpass@127.0.0.1:5432/ragdb?connect_timeout=10"
+python src/orchestrator-python/scripts/ingest_policies.py
+```
+ 
+For Azure embeddings, also set `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`. `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` defaults to `text-embedding-3-small`. Running the script again updates existing rows.
+ 
+A database created before the `chunk_index` column was added needs this once (or a reset, above):
+ 
+```powershell
+docker compose exec db psql -U rag -d ragdb -c "ALTER TABLE policy_documents ADD COLUMN chunk_index integer NOT NULL DEFAULT 0, DROP CONSTRAINT uq_policy_chunk, ADD CONSTRAINT uq_policy_chunk UNIQUE (tenant_id, section_citation, rule_version, chunk_index);"
+```
  
 ### Try it
  
@@ -185,7 +205,8 @@ Never point these at a database you care about.
 - [x] Audit logging of eligibility decisions
 - [ ] PII redaction
 - [ ] Evaluation suite: grounded vs. plausible-but-wrong answers, prompt-injection tests
-- [ ] GitHub Actions CI (build, test, lint)
+- [x] GitHub Actions CI (build and test)
+- [ ] Linting in CI
  
 **Deployment**
 - [ ] Deploy to Azure (Container Apps, PostgreSQL, Key Vault)
@@ -194,7 +215,7 @@ Never point these at a database you care about.
 ## Project layout
  
 ```
-src/gateway-dotnet/      ASP.NET Core gateway (auth, tenant checks, loan endpoint, queue producer)
+src/gateway-dotnet/      ASP.NET Core gateway (auth, tenant checks, loan and eligibility endpoints, queue producer)
 src/orchestrator-python/ FastAPI service, Redis worker, seed and ingestion scripts, pytest tests
 sql/                     Postgres schema, row-level security, hybrid search function
 tests/Api.Tests/         xUnit tests for the gateway

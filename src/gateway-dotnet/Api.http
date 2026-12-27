@@ -23,3 +23,14 @@ Content-Type: application/json
 {
   "text": "Interest on pre-service loans may be capped for servicemembers on active duty."
 }
+
+
+### 4. Check SCRA eligibility (writes an audit row, and a review row if documentation is missing)
+POST {{Api_HostAddress}}/borrowers/4092/scra-eligibility
+Authorization: Bearer {{login.response.body.$.token}}
+X-Tenant-Id: demo-tenant
+Content-Type: application/json
+
+{
+  "evaluationDate": "2026-10-01"
+}

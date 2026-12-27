@@ -92,9 +92,18 @@ docker compose logs -f worker
 curl -s http://localhost:8080/borrowers/4092/loans \
   -H "Authorization: Bearer TOKEN" \
   -H "X-Tenant-Id: demo-tenant"
+
+# 5. Check SCRA eligibility (writes an audit row; needs seeded data)
+curl -s -X POST http://localhost:8080/borrowers/4092/scra-eligibility \
+  -H "Authorization: Bearer TOKEN" \
+  -H "X-Tenant-Id: demo-tenant" \
+  -H "Content-Type: application/json" \
+  -d '{"evaluationDate": "2026-10-01"}'
+
 ```
 
 Requests without a valid token return `401`. A missing, empty, or mismatched `X-Tenant-Id` header or `tenantId` claim returns `403`.
+Eligible and ineligible write one audit row per loan and a review row.  Eligibility data is informational only. Not legal advice.
 
 ## Tests
 
@@ -130,8 +139,9 @@ Never point these at a database you care about.
 
 **SCRA domain logic (.NET)**
 - [ ] Eligibility rules: active-duty dates, pre-service obligations, documentation
-- [ ] Interest rate cap calculation with unit tests
+- [x] Interest rate cap calculation with unit tests
 - [x] Synthetic borrower and loan seed data
+- [ ] Notice and military-orders requirement (50 U.S.C. § 3937(b))
 
 **AI (Python)**
 - [ ] Real embeddings through Azure AI Foundry

@@ -483,3 +483,4 @@ $RECYCLE.BIN/
 
 # Ignore all Kiro IDE / agent files
 .kiro/
+.kiro-backup

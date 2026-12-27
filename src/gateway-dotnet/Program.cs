@@ -8,7 +8,7 @@ using Npgsql;
 var builder = WebApplication.CreateBuilder(args);
 
 var jwt = builder.Configuration.GetSection("Jwt");
-var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["Key"]!));
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["Key"]!));                                  
 
 // Validate the token's issuer, audience, signature, and lifetime.
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -41,6 +41,7 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
 
 builder.Services.AddScoped<IEnqueueService, EnqueueService>();
 builder.Services.AddScoped<ILoanService, LoanService>();
+builder.Services.AddScoped<IEligibilityService, EligibilityService>();   
 
 var app = builder.Build();
 
@@ -90,6 +91,7 @@ app.MapPost("/enqueue", async (HttpContext context, IEnqueueService enqueue, Chu
     .RequireAuthorization();
 
 app.MapLoanEndpoints();
+app.MapEligibilityEndpoints();       
 
 app.Run();
 

@@ -76,6 +76,7 @@ tenant_id text NOT NULL,
 agent_user_id text NOT NULL,
 agent_clearance_level integer NOT NULL,
 borrower_id integer NOT NULL,
+loan_id integer NOT NULL,
 evaluation_date date NOT NULL,
 decision_status text NOT NULL,
 decision_source text NOT NULL DEFAULT 'RULES_ENGINE',
@@ -84,10 +85,12 @@ cited_sections text NOT NULL,
 prompt_tokens integer NOT NULL,
 completion_tokens integer NOT NULL,
 total_latency_ms integer NOT NULL,
-created_at timestamp with time zone NOT NULL DEFAULT now()
+created_at timestamp with time zone NOT NULL DEFAULT now(),
+loan_id integer NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_borrower ON compliance_audit_logs (tenant_id, borrower_id);
 CREATE INDEX IF NOT EXISTS idx_audit_trace ON compliance_audit_logs (trace_id);
+CREATE INDEX IF NOT EXISTS idx_audit_tenant_loan ON compliance_audit_logs (tenant_id, loan_id);
 
 CREATE TABLE IF NOT EXISTS review_queue (
 review_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

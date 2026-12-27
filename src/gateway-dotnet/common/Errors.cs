@@ -12,4 +12,11 @@ public static class Errors
 
     public static readonly Error InvalidUser = new(
         "auth.invalid_user", ErrorType.Unauthorized, "Unauthorized");
+
+    public static readonly Error EvaluationDateRequired = new(
+        "eligibility.evaluation_date_required", ErrorType.Validation, "Bad Request",
+        "evaluationDate is required.");
+
+    public static readonly Error UserMissing = new(
+        "auth.user_missing", ErrorType.Unauthorized, "Unauthorized");
 }

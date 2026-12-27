@@ -119,20 +119,35 @@ def main() -> None:
     else:
         print("AZURE_OPENAI credentials not set; using deterministic offline embeddings...")
 
+    # Chunks seen so far for each version of a section.
+    counts: dict[tuple[str, str, str], int] = {}
+
     with psycopg.connect(DATABASE_URL) as conn:
         with conn.cursor() as cur:
             for item in POLICY_CHUNKS:
                 emb = get_embedding(item["chunk_text"], client)
                 emb_str = "[" + ",".join(map(str, emb)) + "]"
 
+                key = (item["tenant_id"], item["section_citation"], item["rule_version"])
+                chunk_index = counts.get(key, 0)
+                counts[key] = chunk_index + 1
+
                 cur.execute(
                     """
                     INSERT INTO policy_documents (
                         tenant_id, document_title, section_citation, policy_category,
                         rule_version, effective_date, expiration_date,
-                        required_clearance_level, chunk_text, embedding
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)
-                    ON CONFLICT DO NOTHING;
+                        required_clearance_level, chunk_index, chunk_text, embedding
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)
+                    ON CONFLICT (tenant_id, section_citation, rule_version, chunk_index)
+                    DO UPDATE SET
+                        document_title = EXCLUDED.document_title,
+                        policy_category = EXCLUDED.policy_category,
+                        effective_date = EXCLUDED.effective_date,
+                        expiration_date = EXCLUDED.expiration_date,
+                        required_clearance_level = EXCLUDED.required_clearance_level,
+                        chunk_text = EXCLUDED.chunk_text,
+                        embedding = EXCLUDED.embedding;
                     """,
                     (
                         item["tenant_id"],
@@ -143,9 +158,21 @@ def main() -> None:
                         item["effective_date"],
                         item["expiration_date"],
                         item["required_clearance_level"],
+                        chunk_index,
                         item["chunk_text"],
                         emb_str,
                     ),
+                )
+
+            # Drop leftover chunks if a section now has fewer than before.
+            for key, count in counts.items():
+                cur.execute(
+                    """
+                    DELETE FROM policy_documents
+                    WHERE tenant_id = %s AND section_citation = %s
+                      AND rule_version = %s AND chunk_index >= %s
+                    """,
+                    (*key, count),
                 )
         conn.commit()
     print(f"Ingested {len(POLICY_CHUNKS)} policy chunks.")
